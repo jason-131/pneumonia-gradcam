@@ -1,0 +1,12 @@
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/train-00000-of-00007.parquet
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/train-00001-of-00007.parquet
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/train-00002-of-00007.parquet
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/train-00003-of-00007.parquet
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/train-00004-of-00007.parquet
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/train-00005-of-00007.parquet
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/train-00006-of-00007.parquet
+train: {'NORMAL': 1341, 'PNEUMONIA': 3875}
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/validation-00000-of-00001.parquet
+val: {'NORMAL': 8, 'PNEUMONIA': 8}
+downloading https://huggingface.co/datasets/hf-vision/chest-xray-pneumonia/resolve/main/data/test-00000-of-00001.parquet
+test: {'NORMAL': 234, 'PNEUMONIA': 390}

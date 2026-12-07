@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explainable Pneumonia Detection with Grad-CAM and Grad-CAM++</title>
+<meta name="description" content="CS 566 (Fall 2026) final project: a ResNet-18 chest X-ray classifier explained with Grad-CAM and Grad-CAM++, tested with cover-up and border interventions.">
+<script>window.MathJax = { tex: { inlineMath: [["\\(", "\\)"]] } };</script>
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>
+  :root {
+    --ink: #1d2330;
+    --ink-soft: #4a5263;
+    --paper: #fbfaf7;
+    --panel: #f1efe9;
+    --rule: #dcd8cf;
+    --accent: #1f5fae;
+    --accent-soft: #e6eef8;
+    --warn: #8a4b06;
+    --warn-soft: #fbf1e3;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 17px/1.65 "Source Serif 4", Georgia, "Times New Roman", serif;
+  }
+  header.hero {
+    background: #17202f; color: #f4f1ea; padding: 56px 20px 44px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+  header.hero .wrap { padding: 0; }
+  .eyebrow { font: 600 13px/1.4 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #9fc0ea; margin: 0 0 12px; }
+  h1 { font: 700 40px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 0 14px; letter-spacing: -.01em; }
+  .byline { margin: 0 0 24px; color: #cdd3dd; font: 16px/1.5 system-ui, sans-serif; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px; }
+  .links a {
+    font: 600 14px/1 system-ui, sans-serif; color: #17202f; background: #f4f1ea;
+    padding: 10px 14px; border-radius: 6px; text-decoration: none;
+  }
+  .links a:hover { background: #ffffff; }
+  nav.toc {
+    position: sticky; top: 0; z-index: 5; background: rgba(251,250,247,.96);
+    border-bottom: 1px solid var(--rule); backdrop-filter: blur(6px);
+  }
+  nav.toc .wrap { display: flex; gap: 18px; overflow-x: auto; padding-top: 12px; padding-bottom: 12px; }
+  nav.toc a { font: 600 14px/1.2 system-ui, sans-serif; color: var(--ink-soft); text-decoration: none; white-space: nowrap; }
+  nav.toc a:hover { color: var(--accent); }
+  main { padding: 8px 0 64px; }
+  h2 {
+    font: 700 28px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+    margin: 56px 0 12px; padding-top: 8px; border-top: 2px solid var(--ink);
+  }
+  h3 { font: 700 20px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 32px 0 8px; }
+  p, li { color: var(--ink); }
+  a { color: var(--accent); }
+  .muted { color: var(--ink-soft); }
+  .tldr { background: var(--accent-soft); border-left: 4px solid var(--accent); padding: 18px 22px; margin: 32px 0 8px; border-radius: 0 8px 8px 0; }
+  .tldr h3 { margin-top: 0; }
+  .tldr ul { margin: 0; padding-left: 20px; }
+  .note { background: var(--warn-soft); border-left: 4px solid var(--warn); padding: 14px 18px; border-radius: 0 8px 8px 0; margin: 20px 0; }
+  figure { margin: 24px 0; }
+  figure img { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--rule); border-radius: 6px; }
+  figcaption { font: 14px/1.5 system-ui, sans-serif; color: var(--ink-soft); margin-top: 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .grid2, .grid3 { grid-template-columns: 1fr; } h1 { font-size: 30px; } }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0 8px; font: 15px/1.45 system-ui, sans-serif; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { background: var(--panel); font-weight: 700; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.hl td { background: var(--accent-soft); }
+  code, pre { font: 14px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; }
+  code { background: var(--panel); padding: 1px 5px; border-radius: 4px; }
+  pre { background: #17202f; color: #e8e4da; padding: 16px 18px; border-radius: 8px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  .refs li { margin-bottom: 8px; }
+  footer { border-top: 1px solid var(--rule); padding: 24px 0 48px; font: 14px/1.5 system-ui, sans-serif; color: var(--ink-soft); }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">CS 566 · Introduction to Computer Vision · Fall 2026 · Final project</p>
+    <h1>Explainable Pneumonia Detection with Grad-CAM and Grad-CAM++</h1>
+    <p class="byline">Jason Chen · University of Wisconsin–Madison</p>
+    <div class="links">
+      <a href="files/proposal.pdf">Proposal (PDF)</a>
+      <a href="files/midterm_report.pdf">Mid-term report (PDF)</a>
+      <a href="files/final_presentation.pdf">Presentation slides</a>
+      <a href="https://github.com/jason-131/pneumonia-gradcam">Code on GitHub</a>
+      <a href="files/pneumonia-gradcam-code.zip">Download code (.zip)</a>
+    </div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <div class="wrap">
+    <a href="#motivation">Motivation</a>
+    <a href="#data">Data</a>
+    <a href="#approach">Approach</a>
+    <a href="#results">Results</a>
+    <a href="#discussion">Discussion</a>
+    <a href="#timeline">Timeline</a>
+    <a href="#code">Code</a>
+    <a href="#references">References</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<div class="tldr">
+  <h3>Summary</h3>
+  <ul>
+    <li>A fine-tuned <b>ResNet-18</b> separates normal and pneumonia chest X-rays well (test ROC AUC 0.984), but 61 of 234 normal test images are called pneumonia.</li>
+    <li>I implemented <b>Grad-CAM</b> and <b>Grad-CAM++</b> from the papers and checked them with a cover-up test: hiding the 10% of pixels a heatmap marks lowers the model’s confidence <b>about 2.5× more</b> than hiding an unrelated region of the same size. Grad-CAM was slightly more faithful than Grad-CAM++.</li>
+    <li>For the false positives, the heatmap’s hottest point is in the image border <b>54%</b> of the time, against <b>1%</b> for normal X-rays the model got right.</li>
+    <li>Removing the border directly confirms the model leans on it: <b>cropping just 4% off each side drops specificity from 74% to 50%</b>, and 15% drops it to 1%. Pneumonia recall stays at 100%. The model treats “not a full, standard-framed X-ray” as evidence of pneumonia.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="motivation">1. Motivation</h2>
+
+<h3>The problem</h3>
+<p>Pneumonia is a leading cause of death in young children, and chest X-rays are the standard way to confirm it. Convolutional neural networks (CNNs) can label chest X-rays as normal or pneumonia with high accuracy. The goal of this project is to train such a classifier and then ask a second question: <i>which parts of the X-ray does the model actually use?</i></p>
+
+<h3>Why it matters</h3>
+<p>A high test score does not show that a model looks at the lungs. Medical imaging datasets carry many cues that correlate with the label but have nothing to do with disease: text and laterality markers (the “R” in the corner), the patient’s position, the edge of the film, or the way different hospitals and machines frame the image. A model that learns those cues can score well on one dataset and fail on the next. Zech et al. found that pneumonia models learned to recognise which hospital an X-ray came from, and DeGrave et al. found COVID-19 classifiers relying on markers and image edges rather than lung tissue. Explanations that show where a model looks are one way to catch this before such a model is used.</p>
+
+<h3>State of the art</h3>
+<ul>
+  <li><b>Classification.</b> CheXNet (Rajpurkar et al., 2017) fine-tuned a DenseNet-121 on ChestX-ray14 and reported radiologist-level pneumonia detection. The dataset used here (Kermany et al., 2018) is a widely used pediatric benchmark where fine-tuned ImageNet CNNs commonly reach about 90–95% test accuracy.</li>
+  <li><b>Explanations.</b> Class Activation Mapping (CAM, Zhou et al., 2016) weights the last convolutional feature maps by the classifier’s weights. <b>Grad-CAM</b> (Selvaraju et al., 2017) generalises CAM to any CNN by using gradients as the weights. <b>Grad-CAM++</b> (Chattopadhay et al., 2018) changes the weighting so that every positive-gradient location counts, which is meant to cover multiple regions and whole objects better.</li>
+  <li><b>Checking explanations.</b> A heatmap can look reasonable and still not reflect what the model uses. Deletion-style tests (hide what the map highlights and measure the change in output) give a number for how faithful a map is.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="data">2. Data and preprocessing</h2>
+<p>I use the Kermany et al. pediatric chest X-ray dataset (Guangzhou Women and Children’s Medical Center), the same images as the Kaggle “Chest X-Ray Images (Pneumonia)” set, downloaded from the Hugging Face mirror <code>hf-vision/chest-xray-pneumonia</code>. It comes with 5,216 training, 16 validation and 624 test images.</p>
+
+<figure>
+  <img src="img/dataset_examples.png" alt="Four normal and four pneumonia training X-rays. Normal lungs look dark and clear; pneumonia lungs show hazy white areas.">
+  <figcaption>Figure 1. Random training images. Note the “R” laterality markers and the different ways images are framed: shoulders, arms and black background are visible in some and cropped out in others.</figcaption>
+</figure>
+
+<table>
+  <tr><th>Split</th><th class="num">Normal</th><th class="num">Pneumonia</th><th class="num">Total</th></tr>
+  <tr><td>Train (used)</td><td class="num">1,214</td><td class="num">3,494</td><td class="num">4,708</td></tr>
+  <tr><td>Validation (re-split)</td><td class="num">135</td><td class="num">389</td><td class="num">524</td></tr>
+  <tr><td>Test (official, never used for training or model selection)</td><td class="num">234</td><td class="num">390</td><td class="num">624</td></tr>
+</table>
+
+<ul>
+  <li><b>Validation re-split.</b> The official validation set has only 16 images, so one mistake moves accuracy by 6 points. I merged it into the training pool and held out a stratified 10% (524 images) instead.</li>
+  <li><b>Resizing.</b> Every image is converted to grayscale and resized once to 256×256 when downloaded, so training on a laptop CPU isn’t slowed down by decoding 1–2k-pixel JPEGs every epoch. The model sees 224×224 inputs.</li>
+  <li><b>ImageNet format.</b> Grayscale is copied into 3 channels and normalised with ImageNet statistics so pretrained weights can be reused.</li>
+  <li><b>Augmentation (training only).</b> Random resized crop (85–100% of the area), rotation up to ±10°, and ±15% brightness and contrast.</li>
+  <li><b>Class imbalance.</b> About 74% of training images are pneumonia, so the loss weights each class by inverse frequency.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="approach">3. Approach and implementation</h2>
+
+<h3>3.1 Classifier</h3>
+<p>ResNet-18 pretrained on ImageNet, with the final layer replaced by a 2-class head (normal, pneumonia). It was fine-tuned end-to-end for 8 epochs with AdamW (learning rate 1e-4, weight decay 1e-4, cosine schedule, batch size 32) and class-weighted cross-entropy. I kept the epoch with the best validation F1 (epoch 6). I chose ResNet-18 over DenseNet-121, the other option in the proposal, because it trains about 3× faster on a CPU (6.5 vs. about 20 minutes per epoch).</p>
+
+<h3>3.2 Grad-CAM</h3>
+<p>Let \(A^k\) be the \(k\)-th feature map of the last convolutional block (for ResNet-18, <code>layer4</code>: 512 maps of 7×7) and \(y^c\) the score (logit) of class \(c\). Grad-CAM weights each map by its average gradient and keeps the positive part:</p>
+<p>\[ \alpha_k^c = \frac{1}{Z}\sum_{i,j} \frac{\partial y^c}{\partial A^k_{ij}}, \qquad L^c_{\text{Grad-CAM}} = \mathrm{ReLU}\Big(\sum_k \alpha_k^c A^k\Big) \]</p>
+
+<h3>3.3 Grad-CAM++</h3>
+<p>Grad-CAM++ replaces the plain average with per-location weights, so a location with a positive gradient counts even if the map is mostly negative elsewhere. With an exponential score the weights have a closed form that needs only first-order gradients \(g = \partial y^c / \partial A^k_{ij}\):</p>
+<p>\[ a^{kc}_{ij} = \frac{g^2}{2g^2 + \sum_{a,b} A^k_{ab}\, g^3}, \qquad w_k^c = \sum_{i,j} a^{kc}_{ij}\, \mathrm{ReLU}(g), \qquad L^c_{\text{Grad-CAM++}} = \mathrm{ReLU}\Big(\sum_k w_k^c A^k\Big) \]</p>
+<p>Both maps come from one forward and one backward pass. They are upsampled from 7×7 to 224×224 with bilinear interpolation and scaled to [0, 1]. Each image is explained for the class the model predicted.</p>
+
+<h3>3.4 Checking the implementation</h3>
+<p>I wrote both methods from the papers (<code>src/cam.py</code>, about 60 lines of PyTorch using a forward hook and <code>torch.autograd.grad</code>) rather than using a library. To check them: ResNet-18 ends in global average pooling followed by one linear layer, so Grad-CAM on <code>layer4</code> must equal the original CAM exactly, with weights <code>fc.weight[c]</code>/49. A unit test confirms this to 1e-5, and also checks that a batch gives the same maps as single images and that the hook is removed afterwards (<code>tests/test_cam.py</code>).</p>
+
+<h3>3.5 Testing the explanations</h3>
+<ul>
+  <li><b>Outcome groups.</b> Test images are split into true positives (TP, 389), true negatives (TN, 173), false positives (FP, 61: normal called pneumonia) and false negatives (FN, 1) at threshold 0.5.</li>
+  <li><b>Cover-up (deletion) test.</b> Hide the top 5–50% of pixels a heatmap marks, filling them with the ImageNet-mean grey, and record the model’s probability for the class it originally predicted. A faithful map should make the probability fall fast. The baseline hides the same amount of area using <i>another image’s</i> map, so the hidden region has the same blob shape but an unrelated position.</li>
+  <li><b>Where the heat is.</b> The share of heatmap mass in the outer 10% band of the image (36% of the area, so a uniform map scores 0.36), and whether the hottest pixel falls in that band.</li>
+  <li><b>Border intervention.</b> Remove the border of every test image in three ways (grey fill, black fill, or crop and resize back to full size) and re-measure accuracy. This tests the model directly instead of reading heatmaps.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="results">4. Results</h2>
+
+<h3>4.1 Classifier</h3>
+<table>
+  <tr><th>Metric (pneumonia = positive)</th><th class="num">Validation (524)</th><th class="num">Test, threshold 0.5</th><th class="num">Test, threshold 0.68</th></tr>
+  <tr><td>Accuracy</td><td class="num">98.9%</td><td class="num">90.1%</td><td class="num">91.3%</td></tr>
+  <tr><td>Precision</td><td class="num">99.5%</td><td class="num">86.4%</td><td class="num">88.2%</td></tr>
+  <tr><td>Recall (sensitivity)</td><td class="num">99.0%</td><td class="num">99.7%</td><td class="num">99.5%</td></tr>
+  <tr><td>Specificity</td><td class="num">98.5%</td><td class="num">73.9%</td><td class="num">77.8%</td></tr>
+  <tr><td>F1</td><td class="num">0.992</td><td class="num">0.926</td><td class="num">0.935</td></tr>
+  <tr><td>ROC AUC</td><td class="num">0.999</td><td class="num">0.984</td><td class="num">0.984</td></tr>
+</table>
+<p>The 0.68 threshold was chosen on the validation set (maximum balanced accuracy) before looking at the test set. Almost every test mistake (61 of 62) is a normal X-ray flagged as pneumonia, and the model does about 9 points worse on test than on validation. The AUC stays high, so the model still ranks images well. The problem is that normal test images get higher pneumonia scores than normal validation images. Section 4.5 shows one likely reason.</p>
+<figure><img src="img/training_curves.png" alt="Training and validation loss and accuracy over 8 epochs"><figcaption>Training curves. Validation stops improving after epoch 5–6 while training accuracy keeps rising.</figcaption></figure>
+<div class="grid2">
+  <figure><img src="img/confusion_test.png" alt="Test confusion matrix at threshold 0.5: 173 TN, 61 FP, 1 FN, 389 TP"><figcaption>Test confusion matrix (threshold 0.5).</figcaption></figure>
+  <figure><img src="img/roc_test.png" alt="Test ROC curve with AUC 0.984"><figcaption>Test ROC curve, AUC 0.984.</figcaption></figure>
+</div>
+
+<h3>4.2 What the heatmaps show</h3>
+<p>Each row below shows an X-ray, its Grad-CAM, and its Grad-CAM++ heatmap (red = most important for the predicted class). Images are chosen at random within each group, except where the caption says otherwise.</p>
+<div class="grid2">
+  <figure><img src="img/gallery_TP.png" alt="Three correctly detected pneumonia X-rays with heatmaps over the lung fields"><figcaption>Figure 2a. True positives: heat mostly over the lung fields, often spread across both lungs.</figcaption></figure>
+  <figure><img src="img/gallery_TN.png" alt="Three correctly classified normal X-rays with heatmaps on the central chest"><figcaption>Figure 2b. True negatives: heat on the central chest and heart border.</figcaption></figure>
+</div>
+<div class="grid2">
+  <figure><img src="img/gallery_FP_confident.png" alt="The four most confident false positives; heat sits on the left image edge and the upper corners"><figcaption>Figure 2c. The four <b>most confident</b> false positives (P(pneumonia) ≈ 1.000). The heat sits at the image edge, next to the “R” marker or in an upper corner, outside the lungs.</figcaption></figure>
+  <figure><img src="img/gallery_FP_random.png" alt="Four randomly chosen false positives with mixed heatmap locations"><figcaption>Figure 2d. Four randomly chosen false positives: some edge-focused, some over the lungs.</figcaption></figure>
+</div>
+<figure>
+  <img src="img/fp_contact_sheet.png" alt="All 61 false positive X-rays with Grad-CAM++ overlays, sorted by confidence">
+  <figcaption>Figure 3. All 61 false positives (Grad-CAM++), most confident first. Many of the most confident ones have their hottest spot on the left edge, where the “R” marker and the patient’s arm are, or in a top corner.</figcaption>
+</figure>
+<div class="grid2">
+  <figure><img src="img/mean_maps.png" alt="Average heatmap for each outcome group"><figcaption>Figure 4. Average heatmap per group. Correct normals focus on the centre of the chest. False positives spread toward the edges, especially the left edge.</figcaption></figure>
+  <figure><img src="img/gallery_FN.png" alt="The single false negative with heatmaps over the right lung and heart border"><figcaption>Figure 5. The single missed pneumonia (P = 0.18). Both maps highlight the right lung and heart border, the same area correct “normal” calls use.</figcaption></figure>
+</div>
+
+<h3>4.3 Grad-CAM vs. Grad-CAM++</h3>
+<p>The two methods agree closely: mean pixel correlation 0.95 (0.88 on false positives), and their top-10% regions overlap with IoU 0.71. Grad-CAM++ maps are a little more spread out, as the paper intends. The cover-up test asks which map points at what the model actually uses:</p>
+<table>
+  <tr><th>All 624 test images</th><th class="num">Confidence drop, 10% hidden</th><th class="num">Confidence drop, 20% hidden</th><th class="num">Prediction flipped, 20% hidden</th><th class="num">Mean drop, 5–50% (AOPC)</th></tr>
+  <tr class="hl"><td>Grad-CAM</td><td class="num">0.178</td><td class="num">0.221</td><td class="num">25.5%</td><td class="num">0.211</td></tr>
+  <tr><td>Grad-CAM++</td><td class="num">0.170</td><td class="num">0.205</td><td class="num">24.4%</td><td class="num">0.198</td></tr>
+  <tr><td>Baseline: another image’s map</td><td class="num">0.069</td><td class="num">0.115</td><td class="num">13.3%</td><td class="num">0.128</td></tr>
+</table>
+<figure>
+  <img src="img/deletion_curves.png" alt="Probability of the predicted class as more of the image is hidden, for Grad-CAM, Grad-CAM++ and the baseline">
+  <figcaption>Figure 6. Cover-up curves. Both methods beat the baseline clearly. On false positives (right), Grad-CAM finds the decisive region better than Grad-CAM++ (flip rate at 20%: 27.9% vs 13.1%; baseline 1.6%).</figcaption>
+</figure>
+<ul>
+  <li><b>Both maps are faithful.</b> Hiding the top 10% of either map lowers confidence about 2.5× more (2.6× for Grad-CAM, 2.5× for Grad-CAM++) than hiding an unrelated region of the same size.</li>
+  <li><b>Grad-CAM is slightly better here</b>, and clearly better on the false positives. Grad-CAM++ spreads weight over more locations, so for these single-region decisions its top pixels are less concentrated on what matters.</li>
+  <li><b>Pneumonia predictions are hard to break.</b> For true positives the confidence barely moves (drop 0.01–0.02). The evidence is spread across both lungs, so hiding one region leaves plenty.</li>
+</ul>
+
+<h3>4.4 Are the false positives looking at the lungs?</h3>
+<table>
+  <tr><th>Group</th><th class="num">n</th><th class="num">Hottest pixel in the outer 10% band<br>(Grad-CAM / ++)</th><th class="num">Share of heat in the band<br>(uniform map = 0.36)</th></tr>
+  <tr><td>True negatives</td><td class="num">173</td><td class="num">1% / 0%</td><td class="num">0.16 / 0.21</td></tr>
+  <tr><td>True positives</td><td class="num">389</td><td class="num">39% / 38%</td><td class="num">0.31 / 0.31</td></tr>
+  <tr class="hl"><td>False positives</td><td class="num">61</td><td class="num">54% / 43%</td><td class="num">0.34 / 0.31</td></tr>
+</table>
+<p>Normal X-rays the model gets right are explained by the centre of the chest; their hottest point is almost never in the border. Over half of the false positives peak in the border. Pneumonia predictions in general also draw on the border fairly often.</p>
+<figure>
+  <img src="img/coverup_example.png" alt="A false positive whose Grad-CAM++ heat is on the left edge by the R marker; hiding that region drops P(pneumonia) from 0.925 to 0.482, hiding an unrelated region raises it to 0.979">
+  <figcaption>Figure 7. A hand-picked example (the confident false positive where hiding the Grad-CAM++ region matters most). The heat is on the left edge by the “R” marker. Hiding it flips the prediction to normal (0.925 → 0.482). Hiding a same-sized region over the lungs does not (0.979).</figcaption>
+</figure>
+
+<h3>4.5 Testing the border directly</h3>
+<p>Heatmaps suggest; interventions test. I removed the border of every test image and re-measured the classifier:</p>
+<figure>
+  <img src="img/border_test.png" alt="Bar chart of specificity under each border intervention, from 74% for the original down to 1% for a 15% crop">
+  <figcaption>Figure 8. Specificity (normal X-rays correctly called normal) after removing the border in different ways. Recall stays at 99.7–100% in every case.</figcaption>
+</figure>
+<table>
+  <tr><th>Change to every test image</th><th class="num">Area changed</th><th class="num">Accuracy</th><th class="num">Specificity</th><th class="num">Recall</th><th class="num">AUC</th></tr>
+  <tr><td>None (original)</td><td class="num">0%</td><td class="num">90.1%</td><td class="num">73.9%</td><td class="num">99.7%</td><td class="num">0.984</td></tr>
+  <tr class="hl"><td>Crop 4% per side, resize (inside the training augmentation range)</td><td class="num">15%</td><td class="num">81.1%</td><td class="num">49.6%</td><td class="num">100%</td><td class="num">0.984</td></tr>
+  <tr><td>Black out outer 4%</td><td class="num">15%</td><td class="num">83.5%</td><td class="num">56.0%</td><td class="num">100%</td><td class="num">0.983</td></tr>
+  <tr><td>Black out left 15% (“R” marker side)</td><td class="num">15%</td><td class="num">81.4%</td><td class="num">50.4%</td><td class="num">100%</td><td class="num">0.984</td></tr>
+  <tr><td>Grey out left 15%</td><td class="num">15%</td><td class="num">86.5%</td><td class="num">64.1%</td><td class="num">100%</td><td class="num">0.983</td></tr>
+  <tr><td>Black out outer 10%</td><td class="num">36%</td><td class="num">74.8%</td><td class="num">32.9%</td><td class="num">100%</td><td class="num">0.974</td></tr>
+  <tr><td>Grey out outer 10%</td><td class="num">36%</td><td class="num">75.8%</td><td class="num">35.5%</td><td class="num">100%</td><td class="num">0.969</td></tr>
+  <tr><td>Crop 10% per side, resize</td><td class="num">36%</td><td class="num">67.8%</td><td class="num">14.1%</td><td class="num">100%</td><td class="num">0.958</td></tr>
+  <tr><td>Black out outer 15%</td><td class="num">51%</td><td class="num">65.7%</td><td class="num">8.5%</td><td class="num">100%</td><td class="num">0.967</td></tr>
+  <tr><td>Crop 15% per side, resize</td><td class="num">51%</td><td class="num">62.8%</td><td class="num">0.9%</td><td class="num">100%</td><td class="num">0.920</td></tr>
+</table>
+<ul>
+  <li><b>The model’s “normal” calls depend on the border.</b> Removing it in any way (grey, black, or cropping it off) turns correct normal predictions into pneumonia, while pneumonia predictions stay at 100%. Average P(pneumonia) for the true negatives rises from 0.07 to 0.35 after the 4% crop and to 0.98 after the 15% crop.</li>
+  <li><b>Even a small, familiar crop hurts.</b> The 4% crop is inside the range the model saw during training augmentation, yet specificity falls from 74% to 50%. The AUC is unchanged (0.984), so the ranking of images survives; every score just moves toward pneumonia. That is the same kind of shift seen between validation and test (Section 4.1).</li>
+  <li><b>It isn’t only the “R” marker.</b> Blacking out the left strip where the marker sits hurts, but so does removing any thin border strip. The model appears to use the overall framing (how much of the shoulders, arms, background and film edge is visible) as part of its definition of “normal”.</li>
+  <li><b>Heatmaps alone would have missed part of this.</b> Correct normals are explained by the centre of the chest (Figure 2b, 4), yet they depend on the border. Each 7×7 <code>layer4</code> cell sees almost the whole image, so a central heat spot can still encode global framing. A heatmap shows where the evidence is read out, not everything it depends on.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="discussion">5. Discussion</h2>
+
+<h3>What I learned</h3>
+<p>The classifier looks strong by the usual numbers (AUC 0.984, recall 99.7%), and many of its heatmaps look medically reasonable. The explanation tools still exposed a real problem. In the false positives the model often focuses on the image edge rather than the lungs. The intervention test shows that the model’s confidence that an X-ray is normal depends heavily on the framing of the image. This is the kind of shortcut the proposal set out to look for, and it is a plausible reason the model is 9 points worse on the test set than on validation. Grad-CAM and Grad-CAM++ were useful for spotting it, but the cover-up and border tests were needed to confirm it.</p>
+
+<h3>Problems encountered</h3>
+<ul>
+  <li><b>Tiny validation set.</b> 16 images is too few for model selection, so I re-split 10% of the training pool. Because those images come from the same pool as training, validation overstated test performance by about 9 points.</li>
+  <li><b>No GPU.</b> Everything ran on a laptop CPU: about 6.5 minutes per training epoch and about 13 minutes for the full cover-up test (about 15,000 forward passes). One analysis run was killed when the laptop ran out of memory, so the script can now reuse saved cover-up results (<code>--skip-deletion</code>).</li>
+  <li><b>The fill used to hide pixels is not neutral.</b> Large flat grey or black patches look like lung opacity to the model: hiding even an <i>unrelated</i> 20% of a correctly classified normal X-ray flips 47% of them to pneumonia. That is why the cover-up test is compared against a same-shaped baseline, and why the border test also uses cropping, which adds no patch at all.</li>
+  <li><b>Coarse heatmaps.</b> ResNet-18’s last block is 7×7, so heatmaps are blurry and cannot outline small structures. Grad-CAM++ did not fix this; it spread the heat rather than sharpening it.</li>
+</ul>
+
+<h3>Limitations</h3>
+<ul>
+  <li>One architecture, one training run, one dataset. The results show what <i>this</i> model does; other seeds or architectures may lean on the border more or less.</li>
+  <li>“Inside the lungs” was approximated by “outside the outer border band”, because the dataset has no lung masks.</li>
+  <li>I have not shown <i>why</i> framing correlates with the label in this dataset (for example, different acquisition settings for sick children). That is a hypothesis, not a finding.</li>
+</ul>
+
+<h3>Future directions</h3>
+<ul>
+  <li>Add lung segmentation masks to measure how much heat falls inside the lungs, which the mid-term plan listed as a stretch goal.</li>
+  <li>Retrain with stronger crop and border augmentation, or on lung-cropped images, then re-run the same border test to see whether specificity becomes stable.</li>
+  <li>Measure framing statistics (black-border width, visible shoulders) across the train and test splits to test the shift hypothesis directly.</li>
+  <li>Compare DenseNet-121 (CheXNet’s architecture) and other explanation methods such as Score-CAM or Integrated Gradients, and validate on a second hospital’s data.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="timeline">6. Timeline</h2>
+<table>
+  <tr><th>Milestone (from the proposal and mid-term plan)</th><th>Planned</th><th>Status</th></tr>
+  <tr><td>Project proposal</td><td>Sep 29</td><td>Done (<a href="files/proposal.pdf">PDF</a>)</td></tr>
+  <tr><td>Dataset prepared, model set up</td><td>Oct 10</td><td>Done</td></tr>
+  <tr><td>ResNet-18 trained and evaluated</td><td>Oct 22</td><td>Done</td></tr>
+  <tr><td>Mid-term report</td><td>Oct 29</td><td>Done (<a href="files/midterm_report.pdf">PDF</a>)</td></tr>
+  <tr><td>Grad-CAM and Grad-CAM++ implemented and checked</td><td>Nov 9</td><td>Done</td></tr>
+  <tr><td>Heatmaps for TP / TN / FP / FN, compared across methods</td><td>Nov 20</td><td>Done</td></tr>
+  <tr><td>Cover-up test for both methods</td><td>Nov 27</td><td>Done, plus the border intervention test</td></tr>
+  <tr><td>Final presentation</td><td>Dec 1–10</td><td><a href="files/final_presentation.pdf">Slides</a></td></tr>
+  <tr><td>Project webpage</td><td>Dec 10</td><td>This page</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="code">7. Code</h2>
+<p>All code is on <a href="https://github.com/jason-131/pneumonia-gradcam">GitHub</a> and can be <a href="files/pneumonia-gradcam-code.zip">downloaded as a zip</a> (code, tests, metrics and per-image results; the 45 MB model checkpoint is left out and is recreated by the training step).</p>
+<pre><code>scripts/download_data.py   download the dataset, resize to 256x256 grayscale PNGs
+src/data.py                train/val re-split, transforms, class weights
+src/model.py               ResNet-18 / DenseNet-121 with a 2-class head; Grad-CAM target layer
+src/train.py               fine-tuning loop
+src/evaluate.py            test metrics, confusion matrices, ROC, per-image predictions
+src/cam.py                 Grad-CAM and Grad-CAM++ (from the papers)
+src/explain.py             heatmaps, galleries, cover-up test, border test
+tests/test_cam.py          checks Grad-CAM == CAM on ResNet-18, batching, hook cleanup</code></pre>
+<p>To reproduce (Python 3.12+, CPU is enough):</p>
+<pre><code>python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements.txt     # Linux/macOS: .venv/bin/python
+.venv/Scripts/python scripts/download_data.py               # ~1.2 GB download
+cd src
+../.venv/Scripts/python train.py    --arch resnet18 --epochs 8 --data ../data/chest_xray --out ../outputs   # ~1 hour on CPU
+../.venv/Scripts/python evaluate.py --arch resnet18 --data ../data/chest_xray --out ../outputs
+../.venv/Scripts/python explain.py  --arch resnet18 --data ../data/chest_xray --out ../outputs   # ~15 min on CPU
+cd .. &amp;&amp; .venv/Scripts/python tests/test_cam.py</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="references">8. References</h2>
+<ol class="refs">
+  <li>R. R. Selvaraju, M. Cogswell, A. Das, R. Vedantam, D. Parikh, D. Batra. “Grad-CAM: Visual Explanations from Deep Networks via Gradient-Based Localization.” ICCV 2017. <a href="https://arxiv.org/abs/1610.02391">arXiv:1610.02391</a></li>
+  <li>A. Chattopadhay, A. Sarkar, P. Howlader, V. N. Balasubramanian. “Grad-CAM++: Improved Visual Explanations for Deep Convolutional Networks.” WACV 2018. <a href="https://arxiv.org/abs/1710.11063">arXiv:1710.11063</a></li>
+  <li>B. Zhou, A. Khosla, A. Lapedriza, A. Oliva, A. Torralba. “Learning Deep Features for Discriminative Localization.” CVPR 2016 (CAM). <a href="https://arxiv.org/abs/1512.04150">arXiv:1512.04150</a></li>
+  <li>P. Rajpurkar et al. “CheXNet: Radiologist-Level Pneumonia Detection on Chest X-Rays with Deep Learning.” 2017. <a href="https://arxiv.org/abs/1711.05225">arXiv:1711.05225</a></li>
+  <li>D. S. Kermany et al. “Identifying Medical Diagnoses and Treatable Diseases by Image-Based Deep Learning.” Cell 172(5), 2018 (source of the dataset).</li>
+  <li>K. He, X. Zhang, S. Ren, J. Sun. “Deep Residual Learning for Image Recognition.” CVPR 2016 (ResNet). <a href="https://arxiv.org/abs/1512.03385">arXiv:1512.03385</a></li>
+  <li>J. R. Zech et al. “Variable generalization performance of a deep learning model to detect pneumonia in chest radiographs: A cross-sectional study.” PLOS Medicine 15(11), 2018.</li>
+  <li>A. J. DeGrave, J. D. Janizek, S.-I. Lee. “AI for radiographic COVID-19 detection selects shortcuts over signal.” Nature Machine Intelligence 3, 2021.</li>
+</ol>
+
+</main>
+
+<footer>
+  <div class="wrap">CS 566, Fall 2026, University of Wisconsin–Madison. Dataset: Kermany et al. (2018).</div>
+</footer>
+
+</body>
+</html>
